@@ -30,6 +30,7 @@ Funcionalidades que Zymbol declara soportar pero que fallan en condiciones espec
 | [BUG-002](#bug-002--captura-de-cli-args--no-declara-la-variable-en-el-scope-semántico) | `主程.zy` | `>< identifier` — analizador semántico no registra la variable capturada | resuelto v0.0.5 |
 | [BUG-003](#bug-003--lsp-url-encodea-directorios-unicode-al-resolver-rutas-de-módulos) | `源码/*.zy`, `源码/国际化/*.zy` | LSP URL-encodea directorios con caracteres chinos → `module-not-found` | resuelto v0.0.5 |
 | [BUG-004](#bug-004--aridad-de-alias-fn-no-verificada-el-test-estaba-roto-en-tw-y-pasaba-en-vm) | `测试/test_析答.zy` | `答::答_解析` llamada con 2 argumentos; la función toma 1 | resuelto v0.0.8 |
+| [BUG-005](#bug-005--s-en-un-grep-perdía-la-barra-y-no-se-contaban-los-comentarios-con-sangría) | `字审/解析.zy` | `"grep -c '^\s*//' "` — el `\s` llegaba a grep como `s` | resuelto v0.0.12 |
 
 ---
 
@@ -128,6 +129,27 @@ Funcionalidades que Zymbol declara soportar pero que fallan en condiciones espec
 - **Workaround:** Ninguno necesario — se corrigieron las cinco llamadas quitando `临目`, y con ellas la variable, que ya no se usaba.
 - **Propuesta:** Verificar la aridad también en la forma `alias::fn`, y hacer que la VM falle donde falla el tree-walker.
 - **Estado:** resuelto v0.0.8 — `crates/zymbol-semantic/src/call_arity.rs`; el desajuste es error semántico fatal antes de ejecutar, en las tres formas de llamada y en ambos motores. Ver `interpreter/REFERENCE.md` L28 y `interpreter/tests/arity/`. Descubierto barriendo el workspace tras el mismo fallo en `ZethyCLI/main.zy:100` (`ZethyCLI/BUGS.md` BUG-08).
+
+---
+
+### BUG-005 · `\s` en un grep perdía la barra, y no se contaban los comentarios con sangría
+
+- **Módulo:** `字审/解析.zy` (`解_统计行数` y `解_提取函数`)
+- **Contexto:** `注释行 = <\ "grep -c '^\s*//' " 路径 " || echo 0" \>`, y lo mismo para las líneas en blanco (`'^\s*$'`) y para descartar comentarios al extraer funciones (`grep -v '^\s*//'`, `grep -v '^\s*#'`).
+- **Descripción:** Un String de Zymbol dejaba pasar sin aviso un escape que no conoce, y se quedaba con la letra sin la barra: `"\s"` era `"s"`. grep recibía `^s*//`, «cero o más eses y luego `//`», que sólo casa con un comentario pegado al margen. **Un comentario con sangría no se contaba**: en un fichero con uno al margen y otro sangrado, el recuento daba 1 en vez de 2 (reproducido el 2026-12-07). Y una línea con sólo espacios no contaba como blanca.
+- **Caso mínimo:**
+
+  ```
+  x = 1
+      // con sangría
+  // al margen
+  ```
+
+  `<\ "grep -c '^\s*//' f.zy" \>` daba `1`; `<\ "grep -c '^\\s*//' f.zy" \>` da `2`.
+
+- **Workaround:** Ninguno: el error no se veía.
+- **Propuesta:** Que un escape desconocido sea un error, como ya lo era en un Char.
+- **Estado:** resuelto v0.0.12 — D-30 (C-1 de `zymbol-design/CHARACTERS.md`, decidida por el autor el 2026-12-07): un solo juego de escapes para Char y String (`\n \t \r \0 \\ \' \" \{ \}`), y cualquier otro es un error antes de ejecutar, en los cuatro motores. Las cuatro apariciones se corrigieron a `\\s`. Encontrado al barrer el workspace para C-1: de once escapes desconocidos en Strings, nueve querían conservar la barra para otro programa.
 
 ---
 
@@ -283,11 +305,11 @@ Mejoras al lenguaje Zymbol inspiradas directamente en la experiencia de construi
 
 | Categoría | Total | Abiertos | Con workaround | Propuestos | Resueltos | Descartados |
 |-----------|-------|----------|----------------|------------|-----------|-------------|
-| BUG | 4 | 0 | 0 | 0 | 4 | 0 |
+| BUG | 5 | 0 | 0 | 0 | 5 | 0 |
 | GAP | 3 | 0 | 0 | 0 | 3 | 0 |
 | ERROR | 0 | 0 | 0 | 0 | 0 | 0 |
 | IDEA | 1 | 0 | 0 | 0 | 0 | 1 |
-| **Total** | **8** | **0** | **0** | **0** | **7** | **1** |
+| **Total** | **9** | **0** | **0** | **0** | **8** | **1** |
 
 ---
 
@@ -304,6 +326,7 @@ Entradas movidas aquí cuando pasan a estado `resuelto`.
 | GAP-002 | Expresión parentizada como ítem de `$++` | v0.0.5 | En `parse_string_insert` (`string_ops.rs`): `can_start` ahora incluye `TokenKind::LParen` además de `can_juxtapose()`, sin afectar otras operaciones |
 | BUG-004 | Aridad de `alias::fn` no verificada (test roto en TW, pasaba en VM) | v0.0.8 | `call_arity.rs` construye la tabla alias→función→aridad; la consumen `check`, `run`, `build` y el LSP. Fatal antes de ejecutar, en las tres formas de llamada |
 | GAP-003 | Warning `ambiguous lifetime` en variables de iteración | v0.0.9 | v0.0.5 sólo dio el workaround (prefijo `_` o variable pre-definida antes del loop). El falso positivo lo quitó v0.0.9 (`2b3e800`): la variable de bucle lleva su propia marca, `loop_bound`, y ya no se marca ambigua. Sin nueva sintaxis |
+| BUG-005 | `\s` en un grep perdía la barra | v0.0.12 | D-30: un escape desconocido es error antes de ejecutar, en Char y en String; `字审/解析.zy` escribe `\\s` |
 
 ---
 
